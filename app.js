@@ -132,7 +132,7 @@ function render() {
   header();
   document.querySelectorAll('.tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
   view.innerHTML = ({home:vHome, rec:vRec, tob:vTob, word:vWord, plan:vPlan, set:vSet}[tab])() + footer();
-  if (tab === 'rec') { const on = $('.daypick .on'); if (on) on.scrollIntoView({inline:'center', block:'nearest'}); }
+  if (tab === 'rec') { const on = $('.daypick .on'), dp = $('.daypick'); if (on && dp) dp.scrollLeft = on.offsetLeft - (dp.clientWidth - on.offsetWidth) / 2; } // 縦にはスクロールさせない
 }
 function go(t) { if (t !== 'word') Q = null; tab = t; render(); window.scrollTo(0, 0); }
 

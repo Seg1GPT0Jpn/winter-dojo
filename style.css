@@ -165,7 +165,7 @@ label.f{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
 .saicho{flex:none;display:grid;place-items:center;width:58px;height:58px;border:2px dashed var(--orange);color:var(--orange);border-radius:50%;font-family:var(--mincho);font-weight:800;font-size:15px}
 
 /* ===== 日付の選択 ===== */
-.daypick{display:flex;gap:6px;overflow-x:auto;padding:4px 16px 12px;margin:0 -16px;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
+.daypick{position:relative;display:flex;gap:6px;overflow-x:auto;padding:4px 16px 12px;margin:0 -16px;scrollbar-width:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity}
 .daypick::-webkit-scrollbar{display:none}
 .daypick button{flex:none;scroll-snap-align:center;min-width:62px;min-height:58px;border:2px solid var(--teal);background:var(--card);border-radius:10px;font-size:11px;line-height:1.25;padding:4px 6px;color:var(--deep);position:relative}
 .daypick button b{display:block;font-family:var(--num);font-weight:500;font-size:17px}
