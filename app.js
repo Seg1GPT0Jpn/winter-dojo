@@ -218,7 +218,7 @@ function vRec() {
     const cls = [x.id === id ? 'on' : '', x.kind === 'mock' ? 'mock' : '', isDone(x.id) ? (scoreOf(x.id) >= lineOf(x) ? 'ok' : 'ng') : ''].join(' ');
     return `<button class="${cls}" data-sel="${x.id}"><b>${x.kind === 'day' ? x.id : x.short}</b>${fmtMD(x.date)}（${wd(x.date)}）</button>`;
   }).join('') + '</div>';
-  h += fuda(u) + `<div class="card">${scoreCard(u, true)}</div>`;
+  h += fuda(u) + `<div class="card">${scoreCard(u, true)}<button class="btn dk sm block" data-act="report" style="margin-top:12px">${flakeSVG('', '#9FD6DB', 'width:16px')}報告カードを作る（スクショ用）</button></div>`;
   Object.keys(u.secs).forEach(k => {
     const arr = u.secs[k], w = new Set(wrongs(id, k));
     const extra = k === 'X1' ? `<p class="small muted">${esc(u.xnote)}。点は本日の戦果の外。</p>` : k === 'P' ? `<p class="small muted">頭文字なし。${esc(u.pnote)}15問。点は本日の戦果の外。</p>` : '';
@@ -305,6 +305,61 @@ function vTob() {
     <button class="btn pri block" style="margin-top:12px" data-act="addTob">討伐録に追加</button></div></details>
     <div class="note">本試合の前夜は「未討伐」と範囲（①か②）でしぼりこんで、ここだけを見直そう。</div>`;
   return h + '</div>';
+}
+
+/* ---------- 報告カード（スクショ用。番号と点数だけ） ---------- */
+let repMode = null;
+const nowStr = () => new Date().toLocaleString('ja-JP', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
+function wrongLs(id, k) { const u = U[id]; return wrongs(id, k).map(q => u.secs[k][q - 1]).sort((a, b) => a - b); }
+function verdictOf(id) { const u = U[id]; if (!isDone(id)) return ['mi', '丸つけ中']; return scoreOf(id) >= lineOf(u) ? ['ok', u.kind === 'mock' ? '免許皆伝' : '合格'] : ['ng', '再挑']; }
+function repDay(id) {
+  const u = U[id], n = nMain(u), sc = scoreOf(id), line = lineOf(u), [vc, vt] = verdictOf(id);
+  const rows = Object.keys(u.secs).map(k => {
+    const ls = wrongLs(id, k), tot = u.secs[k].length, out = !MAIN.includes(k);
+    return `<tr class="${out ? 'out' : ''}"><th>${SEC_SHORT[k]}${out ? '<small>点外</small>' : ''}</th><td class="c">${tot - ls.length}<small>／${tot}</small></td><td>${ls.length ? ls.map(L => `<span class="ln">${L}</span>`).join('') : '<span class="none">なし</span>'}</td></tr>`;
+  }).join('');
+  const allW = Object.keys(u.secs).reduce((s, k) => s + wrongs(id, k).length, 0);
+  return `<div class="rtitle"><b>${u.kind === 'day' ? 'DAY' + u.id : u.short}</b><span>${fmtMD(u.date)}（${wd(u.date)}）</span><em>${esc(u.title)}</em></div>
+    <div class="rscore"><div><small>戦果</small><b>${sc}</b><span>／${n}${u.kind === 'mock' ? '点' : '問'}</span><div class="rl">突破ライン ${line}　${sc >= line ? `+${sc - line}` : `あと${line - sc}`}</div></div><span class="rv ${vc}">${vt}</span></div>
+    <table class="rt"><thead><tr><th>型</th><th>正解</th><th>×だったLEAP番号</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="rsum">×の合計 <b>${allW}</b> 語（点外もふくむ）</div>`;
+}
+const hasRec = id => !!S.rec[id] && (isDone(id) || Object.values(S.rec[id].x || {}).some(a => a.length));
+const unitName = u => u.kind === 'day' ? 'DAY' + u.id : u.short;
+function repAll() {
+  const recd = UNITS.filter(u => hasRec(u.id)), none = UNITS.filter(u => !hasRec(u.id) && u.date <= today());
+  const pass = recd.filter(u => isDone(u.id) && scoreOf(u.id) >= lineOf(u)).length;
+  const totX = recd.reduce((s, u) => s + Object.keys(u.secs).reduce((t, k) => t + wrongs(u.id, k).length, 0), 0);
+  const rows = recd.map(u => {
+    const id = u.id;
+    const [vc, vt] = verdictOf(id), ls = MAIN.flatMap(k => wrongLs(id, k)).sort((a, b) => a - b), ex = Object.keys(u.secs).filter(k => !MAIN.includes(k)).flatMap(k => wrongLs(id, k));
+    return `<tr><th>${u.kind === 'day' ? 'DAY' + u.id : u.short}<small>${fmtMD(u.date)}</small></th><td class="c">${scoreOf(id)}<small>／${nMain(u)}</small><span class="rv sm ${vc}">${vt}</span></td><td>${ls.map(L => `<span class="ln">${L}</span>`).join('') || '<span class="none">×なし</span>'}${ex.length ? `<div class="exl">点外 ${ex.map(L => `<span class="ln o">${L}</span>`).join('')}</div>` : ''}</td></tr>`;
+  }).join('') || '<tr><td colspan="3"><span class="none">まだ記録がない</span></td></tr>';
+  return `<div class="rtitle"><b>全日まとめ</b><span>12/8〜12/21</span></div>
+    <div class="rstats"><div><small>記録した日</small><b>${recd.length}</b></div><div><small>合格</small><b>${pass}</b></div><div><small>×の合計</small><b class="o">${totX}</b></div></div>
+    ${none.length ? `<p class="rnone">未記録：${none.map(unitName).join('・')}</p>` : ''}<table class="rt all"><thead><tr><th>日</th><th>戦果</th><th>×だったLEAP番号</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function repText() {
+  const one = id => { const u = U[id], [, vt] = verdictOf(id); const parts = Object.keys(u.secs).map(k => { const l = wrongLs(id, k); return l.length ? `${SEC_SHORT[k]} ${l.join(',')}` : ''; }).filter(Boolean);
+    return `${u.kind === 'day' ? 'DAY' + u.id : u.short} ${fmtMD(u.date)}　${scoreOf(id)}/${nMain(u)}（ライン${lineOf(u)}）${vt}\n×LEAP：${parts.join(' ／ ') || 'なし'}`; };
+  const ids = repMode === 'all' ? UNITS.filter(u => hasRec(u.id)).map(u => u.id) : [recSel];
+  return `【冬の道場 稽古報告】${curName()}\n` + ids.map(one).join('\n') + `\n（${nowStr()} 作成）`;
+}
+function openReport(mode) {
+  repMode = mode; let el = $('#report');
+  if (!el) { el = document.createElement('div'); el.id = 'report'; el.className = 'rep'; document.body.appendChild(el); el.addEventListener('click', repClick); }
+  el.innerHTML = `<div class="rcard"><div class="rhead">${flakeSVG('rfl')}<div class="en">Training Report</div><h2>冬の道場 稽古報告</h2><div class="who">${esc(curName())}<span>${nowStr()} 作成</span></div></div>
+    <div class="rbody">${mode === 'all' ? repAll() : repDay(recSel)}</div><div class="rfoot">非公式の手作り応援ページ「冬の道場 稽古帳」より／番号のみ記載</div></div>
+    <div class="rtools"><div class="filters"><button class="chip ${mode === 'day' ? 'on' : ''}" data-r="day">この日</button><button class="chip ${mode === 'all' ? 'on' : ''}" data-r="all">全日まとめ</button></div>
+    <p class="small">このカードをスクリーンショットして送ろう。文字で送るなら「文字でコピー」。</p>
+    <div class="row"><button class="btn pri" data-r="copy">文字でコピー</button><button class="btn" data-r="close">閉じる</button></div></div>`;
+  el.hidden = false; el.scrollTop = 0; document.body.style.overflow = 'hidden';
+}
+async function repClick(e) {
+  const b = e.target.closest('[data-r]'); if (!b) return; const a = b.dataset.r;
+  if (a === 'close') { $('#report').hidden = true; document.body.style.overflow = ''; }
+  else if (a === 'copy') { try { await navigator.clipboard.writeText(repText()); toast('報告を文字でコピーした'); } catch { prompt('コピーしてね', repText()); } }
+  else openReport(a);
 }
 
 /* ---------- 単語稽古（単語データは各自が読みこむ。ページには一語も含まない） ---------- */
@@ -740,6 +795,7 @@ view.addEventListener('click', e => {
     const key = 'M-' + Date.now().toString(36); S.tob[key] = {L, memo:$('#addM').value.slice(0, 200), a:false, b:false, src:null, t:Date.now()}; save(); toast(`LEAP ${L} を追加した`); render();
   }
   else if (a && a.startsWith('clrChk:')) { const p = a.split(':')[1]; Object.keys(S.chk).forEach(k => { if (k[0] === p) delete S.chk[k]; }); save(); render(); }
+  else if (a === 'report') openReport('day');
   else if (a === 'exportFile') exportFile();
   else if (a === 'exportCode') exportCode();
   else if (a === 'importCode') importCode();
