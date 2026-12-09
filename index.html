@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cut">
+<meta name="theme-color" content="#1f1b16">
+<meta name="robots" content="noindex">
+<title>冬の道場 稽古帳</title>
+<meta name="description" content="冬の道場 突破ドリルに取り組む人のための、非公式の手作り応援ページ。毎日の稽古の記録・討伐録・作戦をスマホで管理できます。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23b7282e'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23fff' font-family='serif'%3E道%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="seal">道</span><div><b>冬の道場 稽古帳</b><small id="who"></small></div></div>
+  <span id="beltChip" class="belt-chip"></span>
+</header>
+<main id="view" tabindex="-1"></main>
+<nav class="tabs" aria-label="メニュー">
+  <button data-tab="home"><span>今日</span></button>
+  <button data-tab="rec"><span>記録</span></button>
+  <button data-tab="tob"><span>討伐録</span></button>
+  <button data-tab="plan"><span>作戦</span></button>
+  <button data-tab="set"><span>設定</span></button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
