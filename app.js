@@ -300,7 +300,7 @@ function vTob() {
       <div class="row" style="justify-content:flex-end;margin-top:6px">${t.src ? `<button class="btn sm ghost" data-rec="${t.src.u}">記録を見る</button>` : ''}<button class="btn sm ghost" data-del="${key}">削除</button></div></div>`;
   });
   h += `<details style="margin-top:16px"><summary><span class="ic">＋</span>LEAP番号を手で追加</summary><div><p class="small muted">模試や小テストで落とした語、気になった語も追加できる。</p>
-    <label class="f" for="addL">LEAP番号（1101〜2100）</label><input type="number" id="addL" inputmode="numeric" min="1101" max="2100">
+    <label class="f" for="addL">LEAP番号（1101〜2100）</label><input type="text" id="addL" inputmode="numeric" min="1101" max="2100">
     <label class="f" for="addM">メモ（任意）</label><input type="text" id="addM" maxlength="200">
     <button class="btn pri block" style="margin-top:12px" data-act="addTob">討伐録に追加</button></div></details>
     <div class="note">本試合の前夜は「未討伐」と範囲（①か②）でしぼりこんで、ここだけを見直そう。</div>`;
@@ -309,16 +309,39 @@ function vTob() {
 
 /* ---------- 単語稽古（単語データは各自が読みこむ。ページには一語も含まない） ---------- */
 const WK = 'wd:words';
-let WL = (() => { const w = ls.get(WK); return w && Array.isArray(w.list) ? w.list : []; })();
+const halfWidth = s => String(s ?? '').replace(/[\uFF01-\uFF5E]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, ' ');
+const fixIds = l => l.map(w => w.id ? w : Object.assign(w, {id:String(w.L)}));
+let WL = (() => { const w = ls.get(WK); return w && Array.isArray(w.list) ? fixIds(w.list) : []; })();
 function saveWords() { if (!ls.set(WK, {v:1, list:WL})) toast('単語帳を保存できませんでした'); askPersist(); }
 const MODES = {ej:['英→日','English → 日本語'], je:['日→英','日本語 → English'], fc:['カード','Flash Card'], sp:['つづり','Spelling'], cz:['穴埋め','Cloze']};
 let W = Object.assign({mode:'ej', lo:1101, hi:1183, pre:'01', n:'20', ord:'rand', fcDir:'ej'}, prefs.w || {});
 let Q = null;
-const norm = s => String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?;:]+$/g, '').replace(/\s+/g, ' ').trim();
-const wst = () => S.wq || (S.wq = {});
-const wkey = w => w.L + ':' + w.en;
+const norm = s => halfWidth(s).toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?;:]+$/g, '').replace(/\s+/g, ' ').trim();
+const wkey = w => w.id;
+function wst() { // 学習記録は id ごと。旧形式（番号:英語）のキーは id に引きつぐ
+  if (!S.wq) S.wq = {};
+  if (!S.wqv) { WL.forEach(w => { const o = S.wq[w.L + ':' + w.en]; if (o && !S.wq[w.id]) S.wq[w.id] = o; }); Object.keys(S.wq).forEach(k => { if (k.includes(':')) delete S.wq[k]; }); S.wqv = 2; }
+  return S.wq;
+}
 
+function parseJSONBook(text) {
+  let j; try { j = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return null; }
+  const cards = Array.isArray(j) ? j : j && Array.isArray(j.cards) ? j.cards : null; if (!cards) return null;
+  const out = [], bad = [];
+  cards.forEach((c, i) => {
+    const t = c && (c.t ?? c.en), m = c && (c.m ?? c.ja);
+    const id = halfWidth(c && (c.id ?? c.n ?? '')).trim();
+    const L = parseInt(halfWidth(c && (c.n ?? c.id)), 10);
+    if (!id || !t || !m) { bad.push(i + 1); return; }
+    let ex = c.e || '', exj = c.ej || '';
+    if (!ex && Array.isArray(c.xs) && c.xs[0]) { ex = c.xs[0][1] || ''; exj = c.xs[0][2] || ''; }
+    out.push({id:id.slice(0, 40), L:L > 0 ? L : 0, en:String(t).slice(0, 80), ja:String(m).slice(0, 160), ex:String(ex).slice(0, 300), exj:String(exj).slice(0, 300)});
+  });
+  return {out, bad, title:j.title};
+}
 function parseRows(text) {
+  const t0 = text.replace(/^\uFEFF/, '').trimStart();
+  if (t0[0] === '{' || t0[0] === '[') { const r = parseJSONBook(t0); if (r) return r; }
   const out = [], bad = [];
   text.replace(/^﻿/, '').split(/\r?\n/).forEach((line, i) => {
     if (!line.trim() || line.trim().startsWith('#')) return;
@@ -328,20 +351,20 @@ function parseRows(text) {
       if (q) { if (ch === '"' && line[j + 1] === '"') { cur += '"'; j++; } else if (ch === '"') q = false; else cur += ch; }
       else if (ch === '"') q = true; else if (ch === ',') { c.push(cur); cur = ''; } else cur += ch; } c.push(cur); }
     c = c.map(x => x.trim());
-    const L = parseInt(c[0], 10);
-    if (!(L > 0) || !c[1] || !c[2]) { if (!/番号|no|num/i.test(c[0] || '')) bad.push(i + 1); return; }
-    out.push({L, en:c[1].slice(0, 80), ja:c[2].slice(0, 120), ex:(c[3] || '').slice(0, 300), exj:(c[4] || '').slice(0, 300)});
+    const id = halfWidth(c[0]).trim(), L = parseInt(id, 10);
+    if (!(L > 0) || !c[1] || !c[2]) { if (!/番号|no|num|id/i.test(c[0] || '')) bad.push(i + 1); return; }
+    out.push({id, L, en:c[1].slice(0, 80), ja:c[2].slice(0, 160), ex:(c[3] || '').slice(0, 300), exj:(c[4] || '').slice(0, 300)});
   });
   return {out, bad};
 }
 function importWords(text, replace) {
-  const {out, bad} = parseRows(text);
-  if (!out.length) { toast('読みこめる行がなかった。番号,英語,意味 の順か確認してね'); return; }
+  wst(); const {out, bad} = parseRows(text);
+  if (!out.length) { toast('読みこめる語がなかった。CSV（番号,英語,意味…）かカード形式のJSONか確認してね'); return; }
   if (replace) { if (!confirm(`いまの単語帳（${WL.length}語）を消して、${out.length}語に入れかえます。よいですか？`)) return; WL = []; }
   const idx = new Map(WL.map((w, i) => [wkey(w), i]));
   let add = 0, upd = 0;
   out.forEach(w => { const k = wkey(w); if (idx.has(k)) { WL[idx.get(k)] = w; upd++; } else { idx.set(k, WL.length); WL.push(w); add++; } });
-  WL.sort((a, b) => a.L - b.L); saveWords();
+  WL.sort((a, b) => a.L - b.L || (a.id < b.id ? -1 : 1)); saveWords();
   toast(`${add}語を追加${upd ? `・${upd}語を更新` : ''}${bad.length ? `（読めない行 ${bad.length}）` : ''}`); render();
 }
 function dl(name, text, type) {
@@ -383,10 +406,52 @@ function startQuiz() {
   Q = {mode:W.mode, items:p, i:0, ok:0, ng:[], st:null, flip:false, hint:false};
   prefs.w = W; savePrefs(); render(); window.scrollTo(0, 0);
 }
+/* まぎらわしい選択肢：意味が近い語（類義語）を優先。英語の選択肢ではつづりの似た語もまぜる */
+const POS_RE = /\[(他|自|名|形|副|前|接|助|代|動)\]/g;
+const gramCache = new Map();
+function gramsOf(w) {
+  let g = gramCache.get(w.id); if (g) return g;
+  const t = w.ja.replace(POS_RE, ' ').replace(/[①-⑳（）()［］\[\]〔〕～~…・、,，;；:：「」『』\s0-9a-zA-Z]+/g, ' ').replace(/(する|される|させる|な|に|の|を|が|と|で|へ|も)(?= |$)/g, '');
+  const set = new Set(), kan = new Set(t.match(/[\u4E00-\u9FFF]/g) || []);
+  t.split(' ').filter(Boolean).forEach(seg => { if (seg.length === 1) set.add(seg); for (let i = 0; i < seg.length - 1; i++) set.add(seg.slice(i, i + 2)); });
+  g = {set, kan, pos:new Set((w.ja.match(POS_RE) || []).map(x => x[1]))}; gramCache.set(w.id, g); return g;
+}
+const segCache = new Map();
+function segsOf(w) { // 意味を ①② や ，で区切った「語義」の集合（かっこの補足や品詞は除く）
+  let g = segCache.get(w.id); if (g) return g;
+  g = new Set(w.ja.replace(POS_RE, '，').replace(/[（(〔［\[〈《][^）)〕］\]〉》]*[）)〕］\]〉》]/g, '').split(/[①-⑳,，、;；/／]/)
+    .map(x => x.replace(/[～~…\s]/g, '').replace(/^(を|に|が|と|で|の)/, '')).filter(x => x.length >= 2));
+  segCache.set(w.id, g); return g;
+}
+const shareSeg = (a, b) => { const B = segsOf(b); for (const x of segsOf(a)) if (B.has(x)) return true; return false; };
+function meanSim(a, b) {
+  const A = gramsOf(a), B = gramsOf(b);
+  const jac = (X, Y) => { let n = 0; X.forEach(x => { if (Y.has(x)) n++; }); return n / ((X.size + Y.size - n) || 1); };
+  let pos = 0; A.pos.forEach(x => { if (B.pos.has(x)) pos = 1; });
+  return jac(A.set, B.set) + jac(A.kan, B.kan) * 0.6 + (pos ? 0.05 : 0);
+}
+function spellSim(a, b) {
+  a = a.toLowerCase(); b = b.toLowerCase(); let p = 0, q = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  return (p * 1.2 + q * 0.6) / Math.max(a.length, b.length) - Math.abs(a.length - b.length) * 0.03;
+}
 function choices(w, field) {
-  const others = shuffle(WL.filter(x => x.L !== w.L && norm(x[field]) !== norm(w[field])));
+  const same = x => norm(x[field]) === norm(w[field]);
+  const cand = WL.filter(x => x.id !== w.id && !same(x) && norm(x.en) !== norm(w.en));
+  let pick;
+  if (W.hard === false) pick = shuffle([...cand]);
+  else {
+    const sc = cand.map(x => {
+      const ms = meanSim(w, x);
+      return {x, ms, s:ms + (field === 'en' ? spellSim(w.en, x.en) * 0.2 : 0) + Math.random() * 0.04};
+    }).filter(o => o.ms < 0.9 && !shareSeg(w, o.x)) // 意味がほぼ同じ語は正解が2つになるので出さない
+      .sort((a, b) => b.s - a.s);
+    const top = shuffle(sc.slice(0, 8)).map(o => o.x);
+    pick = [...top, ...shuffle(sc.slice(8).map(o => o.x))];
+  }
   const seen = new Set([norm(w[field])]), out = [w[field]];
-  for (const x of others) { if (out.length >= 4) break; if (!seen.has(norm(x[field]))) { seen.add(norm(x[field])); out.push(x[field]); } }
+  for (const x of pick) { if (out.length >= 4) break; const k = norm(x[field]); if (!seen.has(k)) { seen.add(k); out.push(x[field]); } }
   return out.length >= 4 ? shuffle(out) : null;
 }
 function mark(ok) {
@@ -462,11 +527,12 @@ function vWord() {
   else {
     const cnt = pool().length;
     h += `<h3 class="sq">型をえらぶ</h3><div class="modes">${Object.entries(MODES).map(([k, [j, e]]) => `<button data-w="mode:${k}" class="${W.mode === k ? 'on' : ''}"><b>${j}</b><i>${e}</i></button>`).join('')}</div>
+      ${W.mode === 'ej' || W.mode === 'je' ? `<div class="filters" style="margin-top:8px"><button class="chip ${W.hard !== false ? 'on' : ''}" data-w="hard:1">手ごわい（類義語でまどわす）</button><button class="chip ${W.hard === false ? 'on' : ''}" data-w="hard:0">ふつう</button></div>` : ''}
       ${W.mode === 'fc' ? `<div class="filters" style="margin-top:8px"><button class="chip ${W.fcDir === 'ej' ? 'on' : ''}" data-w="fcd:ej">表が英語</button><button class="chip ${W.fcDir === 'je' ? 'on' : ''}" data-w="fcd:je">表が日本語</button></div>` : ''}
       <h3 class="sq">範囲</h3><div class="card"><div class="filters">${D.days.map(d => `<button class="chip ${W.pre === d.id ? 'on' : ''}" data-w="pre:${d.id}">DAY${d.id}</button>`).join('')}
         ${D.bouts.map((b, i) => `<button class="chip ${W.pre === b.id ? 'on' : ''}" data-w="pre:${b.id}">${'①②'[i]} ${b.lo}-${b.hi}</button>`).join('')}
         <button class="chip ${W.pre === 'tob' ? 'on' : ''}" data-w="pre:tob">討伐録の語</button><button class="chip ${W.pre === 'weak' ? 'on' : ''}" data-w="pre:weak">苦手な語</button></div>
-        <div class="row" style="align-items:center;margin-top:10px"><input type="number" id="wlo" inputmode="numeric" value="${esc(W.lo)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}><span>〜</span><input type="number" id="whi" inputmode="numeric" value="${esc(W.hi)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}></div>
+        <div class="row" style="align-items:center;margin-top:10px"><input type="text" id="wlo" inputmode="numeric" value="${esc(W.lo)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}><span>〜</span><input type="text" id="whi" inputmode="numeric" value="${esc(W.hi)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}></div>
         <p class="small muted" style="margin-top:6px">番号を直接入れれば自由な範囲にできる。この範囲の語：<b>${cnt}</b>${W.mode === 'cz' ? '（例文のある語だけ）' : ''}</p></div>
       <h3 class="sq">問題数と順番</h3><div class="filters">${[['10','10問'],['20','20問'],['50','50問'],['all','全部']].map(([v, t]) => `<button class="chip ${W.n === v ? 'on' : ''}" data-w="n:${v}">${t}</button>`).join('')}</div>
       <div class="filters">${[['rand','ばらばら'],['num','番号順']].map(([v, t]) => `<button class="chip ${W.ord === v ? 'on' : ''}" data-w="ord:${v}">${t}</button>`).join('')}</div>
@@ -474,10 +540,10 @@ function vWord() {
   }
   h += `<details style="margin-top:18px" ${n ? '' : 'open'}><summary><span class="ic">入</span>単語帳を読みこむ</summary><div>
     <p class="small">1行に1語：<b>番号,英語,意味,例文,例文の訳</b>（例文と訳はなくてよい）。表計算ソフトからコピーしたタブ区切りもそのまま貼れる。例文の答えにしたい部分を <code>[ ]</code> でかこむと穴埋めでそこが空らんになる（かこまなければ自動でさがす）。</p>
-    <label class="f" for="wfile">CSVファイルを選ぶ</label><input type="file" id="wfile" accept=".csv,.tsv,.txt,text/csv,text/plain">
+    <label class="f" for="wfile">CSVかJSONのファイルを選ぶ</label><input type="file" id="wfile" accept=".csv,.tsv,.txt,.json,text/csv,text/plain,application/json">
     <label class="f" for="wpaste">または貼りつける</label><textarea id="wpaste" placeholder="番号,英語,意味,例文,例文の訳"></textarea>
     <div class="row" style="margin-top:10px"><button class="btn dk" data-w="paste">追加する</button><button class="btn ghost" data-w="pasteR">入れかえる</button></div>
-    <p class="small muted" style="margin-top:6px">同じ番号・同じ英語の行は上書き。単語帳はこの端末の中だけに保存され、どこにも送られない。</p>
+    <p class="small muted" style="margin-top:6px">カード形式のJSON（title と cards、各カードは id・t・m・e・ej）も読める。同じ番号（id）の語は上書きされ、○×の記録はそのまま引きつぐ。単語帳はこの端末の中だけに保存され、どこにも送られない。</p>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-w="tpl">ひな形CSV</button>${n ? `<button class="btn sm" data-w="exp">単語帳をCSVで保存</button><button class="btn sm ghost" data-w="wipe" style="color:var(--orange);border-color:var(--orange)">単語帳を消す</button>` : ''}</div></div></details>`;
   if (n) h += `<details><summary><span class="ic">帳</span>単語帳を見る（${n}語）</summary><div><input type="text" id="wq" inputmode="search" placeholder="番号・英語・意味で検索" value="${esc(W.q || '')}"><div id="wlist">${wlist()}</div></div></details>`;
   h += `<div class="note">ここで×になった語は、結果画面から討伐録に入れられる。本試合前は「討伐録の語」で範囲をしぼって回そう。</div>`;
@@ -492,6 +558,7 @@ function wAct(a) {
   const [k, v] = a.split(':');
   if (k === 'mode') { W.mode = v; Q = null; }
   else if (k === 'fcd') W.fcDir = v;
+  else if (k === 'hard') W.hard = v === '1';
   else if (k === 'pre') {
     W.pre = v; const d = D.days.find(x => x.id === v) || D.bouts.find(x => x.id === v);
     if (d) { W.lo = d.lo; W.hi = d.hi; }
@@ -644,7 +711,7 @@ function restore(obj) {
   if (!obj || obj.app !== 'winter-dojo' || !obj.data || obj.data.v !== 1) { toast('この道場のバックアップではないようだ'); return; }
   if (!confirm(`「${obj.name || '不明'}」のバックアップ（${(obj.at || '').slice(0, 10)}）で、いまのユーザーの記録を置きかえます。よいですか？`)) return;
   S = Object.assign(blank(), obj.data); save();
-  if (Array.isArray(obj.words) && obj.words.length && (!WL.length || confirm(`バックアップの単語帳（${obj.words.length}語）も戻しますか？（いまの単語帳は置きかわる）`))) { WL = obj.words; saveWords(); }
+  if (Array.isArray(obj.words) && obj.words.length && (!WL.length || confirm(`バックアップの単語帳（${obj.words.length}語）も戻しますか？（いまの単語帳は置きかわる）`))) { WL = fixIds(obj.words); saveWords(); }
   toast('バックアップから戻した'); render();
 }
 function importCode() {
@@ -669,7 +736,7 @@ view.addEventListener('click', e => {
   const a = ds.act;
   if (a === 'done') { const r = rec(recSel); r.done = !r.done; r.t = Date.now(); save(); if (r.done) { const s = scoreOf(recSel), l = lineOf(U[recSel]); toast(s >= l ? (U[recSel].kind === 'mock' ? '免許皆伝！' : '合格之印！') : `あと${l - s}。討伐録を二太刀まで決めて再挑`); } render(); }
   else if (a === 'addTob') {
-    const L = +$('#addL').value; if (!(L >= 1101 && L <= 2100)) { toast('1101〜2100の番号を入れてね'); return; }
+    const L = parseInt(halfWidth($('#addL').value), 10); if (!(L >= 1101 && L <= 2100)) { toast('1101〜2100の番号を入れてね'); return; }
     const key = 'M-' + Date.now().toString(36); S.tob[key] = {L, memo:$('#addM').value.slice(0, 200), a:false, b:false, src:null, t:Date.now()}; save(); toast(`LEAP ${L} を追加した`); render();
   }
   else if (a && a.startsWith('clrChk:')) { const p = a.split(':')[1]; Object.keys(S.chk).forEach(k => { if (k[0] === p) delete S.chk[k]; }); save(); render(); }
@@ -690,7 +757,7 @@ view.addEventListener('change', e => {
   else if (t.id === 'theme') { prefs.theme = t.value; savePrefs(); applyTheme(); }
   else if (t.id === 'vdate') { prefs.viewDate = t.value; savePrefs(); recSel = null; render(); }
   else if (t.id === 'wfile' && t.files[0]) { const fr = new FileReader(); fr.onload = () => importWords(String(fr.result), false); fr.readAsText(t.files[0]); t.value = ''; }
-  else if (t.id === 'wlo' || t.id === 'whi') { W[t.id === 'wlo' ? 'lo' : 'hi'] = +t.value || ''; W.pre = 'custom'; prefs.w = W; savePrefs(); render(); }
+  else if (t.id === 'wlo' || t.id === 'whi') { W[t.id === 'wlo' ? 'lo' : 'hi'] = parseInt(halfWidth(t.value), 10) || ''; W.pre = 'custom'; prefs.w = W; savePrefs(); render(); }
   else if (t.id === 'impFile' && t.files[0]) { const fr = new FileReader(); fr.onload = () => { try { restore(JSON.parse(fr.result)); } catch { toast('ファイルが読めなかった'); } }; fr.readAsText(t.files[0]); t.value = ''; }
 });
 view.addEventListener('submit', e => { if (e.target.dataset.wform) { e.preventDefault(); checkTyped(); } });
