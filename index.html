@@ -2,26 +2,32 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cut">
-<meta name="theme-color" content="#1f1b16">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12303A">
 <meta name="robots" content="noindex">
 <title>冬の道場 稽古帳</title>
 <meta name="description" content="冬の道場 突破ドリルに取り組む人のための、非公式の手作り応援ページ。毎日の稽古の記録・討伐録・作戦をスマホで管理できます。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23b7282e'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23fff' font-family='serif'%3E道%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100'%3E%3Crect x='-50' y='-50' width='100' height='100' rx='18' fill='%2312303A'/%3E%3Cg stroke='%23fff' stroke-width='7' stroke-linecap='round'%3E%3Cpath d='M0-34V34M-29-17L29 17M-29 17L29-17'/%3E%3C/g%3E%3Ccircle r='9' fill='%23FF4B00'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@800&family=Zen+Kaku+Gothic+New:wght@400;700&family=Cormorant+Garamond:ital,wght@1,500&family=Oswald:wght@500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="seal">道</span><div><b>冬の道場 稽古帳</b><small id="who"></small></div></div>
+  <div class="brand">
+    <svg viewBox="-50 -50 100 100" aria-hidden="true"><g stroke="#9FD6DB" stroke-width="6" stroke-linecap="round" fill="none"><path d="M0-42V42M-36-21L36 21M-36 21L36-21"/><path d="M-9-33L0-24L9-33M-9 33L0 24L9 33M-33-12L-21-12L-24-2M33 12L21 12L24 2M-24 2L-21 12L-33 12M24-2L21-12L33-12" stroke-width="5"/></g><circle r="8" fill="#FF4B00"/></svg>
+    <div><b>冬の道場 稽古帳</b><small id="who"></small></div>
+  </div>
   <span id="beltChip" class="belt-chip"></span>
 </header>
 <main id="view" tabindex="-1"></main>
 <nav class="tabs" aria-label="メニュー">
-  <button data-tab="home"><span>今日</span></button>
-  <button data-tab="rec"><span>記録</span></button>
-  <button data-tab="tob"><span>討伐録</span></button>
-  <button data-tab="plan"><span>作戦</span></button>
-  <button data-tab="set"><span>設定</span></button>
+  <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 12 4l10 7"/><path d="M4 10.5h16M6 10.5V20h12v-9.5M10 20v-5h4v5"/><path d="M3.5 8.5 12 2.5l8.5 6"/></svg><span>今日</span></button>
+  <button data-tab="rec"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h4"/><path d="m14 15 2 2 3-4"/></svg><span>記録</span></button>
+  <button data-tab="tob"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 20 17 7"/><path d="m15 5 4 4"/><path d="M17 3l4 4"/><path d="M6 14l4 4"/><path d="M3 21l2-2"/></svg><span>討伐録</span></button>
+  <button data-tab="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 4h11a2 2 0 0 1 2 2v13H8a2 2 0 0 1-2-2z"/><path d="M6 17a2 2 0 0 0-2 2 2 2 0 0 0 2 2h13"/><path d="M10 8h5M10 11h5"/></svg><span>作戦</span></button>
+  <button data-tab="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg><span>設定</span></button>
 </nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="data.js"></script>
