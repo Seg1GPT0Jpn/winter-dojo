@@ -34,7 +34,7 @@ const ls = {
 };
 try { localStorage.setItem('wd:test', '1'); localStorage.removeItem('wd:test'); } catch { canStore = false; }
 const PK = 'wd:profiles';
-const blank = () => ({v:1, rec:{}, tob:{}, chk:{}, lastBackup:null, created:Date.now()});
+const blank = () => ({v:1, rec:{}, tob:{}, chk:{}, wq:{}, lastBackup:null, created:Date.now()});
 let profiles = ls.get(PK);
 if (!profiles || !Array.isArray(profiles.list) || !profiles.list.length) profiles = {list:[{id:'u' + Date.now().toString(36), name:'門下生'}], cur:null};
 if (!profiles.list.find(p => p.id === profiles.cur)) profiles.cur = profiles.list[0].id;
@@ -127,14 +127,14 @@ function header() {
   const b = beltNow(); const c = $('#beltChip'); c.textContent = b; c.className = 'belt-chip b-' + b;
 }
 const footer = () => `<footer class="foot"><b class="brandline">${flakeSVG('')}冬の道場 稽古帳</b><div class="tagline">Winter Vocabulary Dojo — keep training, one day at a time.</div>
-  <p style="margin-top:10px">「冬の道場 突破ドリル」に取り組む人のための<b>非公式の手作り応援ページ</b>です。教材の出版社・学校・塾とは関係ありません。単語・例文・和訳・問題文は載せていません。中身は手元のLEAPとドリルで確かめてください。記録はこの端末のブラウザだけに保存されます。</p></footer>`;
+  <p style="margin-top:10px">「冬の道場 突破ドリル」に取り組む人のための<b>非公式の手作り応援ページ</b>です。教材の出版社・学校・塾とは関係ありません。単語・例文・和訳・問題文は載せていません（単語稽古で使う単語帳は、各自が自分で入力してこの端末に保存するもの）。中身は手元のLEAPとドリルで確かめてください。記録はこの端末のブラウザだけに保存されます。</p></footer>`;
 function render() {
   header();
   document.querySelectorAll('.tabs button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'); });
-  view.innerHTML = ({home:vHome, rec:vRec, tob:vTob, plan:vPlan, set:vSet}[tab])() + footer();
+  view.innerHTML = ({home:vHome, rec:vRec, tob:vTob, word:vWord, plan:vPlan, set:vSet}[tab])() + footer();
   if (tab === 'rec') { const on = $('.daypick .on'); if (on) on.scrollIntoView({inline:'center', block:'nearest'}); }
 }
-function go(t) { tab = t; render(); window.scrollTo(0, 0); }
+function go(t) { if (t !== 'word') Q = null; tab = t; render(); window.scrollTo(0, 0); }
 
 /* ---------- 部品 ---------- */
 function fuda(u) {
@@ -307,6 +307,215 @@ function vTob() {
   return h + '</div>';
 }
 
+/* ---------- 単語稽古（単語データは各自が読みこむ。ページには一語も含まない） ---------- */
+const WK = 'wd:words';
+let WL = (() => { const w = ls.get(WK); return w && Array.isArray(w.list) ? w.list : []; })();
+function saveWords() { if (!ls.set(WK, {v:1, list:WL})) toast('単語帳を保存できませんでした'); askPersist(); }
+const MODES = {ej:['英→日','English → 日本語'], je:['日→英','日本語 → English'], fc:['カード','Flash Card'], sp:['つづり','Spelling'], cz:['穴埋め','Cloze']};
+let W = Object.assign({mode:'ej', lo:1101, hi:1183, pre:'01', n:'20', ord:'rand', fcDir:'ej'}, prefs.w || {});
+let Q = null;
+const norm = s => String(s || '').toLowerCase().replace(/[’‘`]/g, "'").replace(/[.,!?;:]+$/g, '').replace(/\s+/g, ' ').trim();
+const wst = () => S.wq || (S.wq = {});
+const wkey = w => w.L + ':' + w.en;
+
+function parseRows(text) {
+  const out = [], bad = [];
+  text.replace(/^﻿/, '').split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim() || line.trim().startsWith('#')) return;
+    let c;
+    if (line.includes('\t')) c = line.split('\t');
+    else { c = []; let cur = '', q = false; for (let j = 0; j < line.length; j++) { const ch = line[j];
+      if (q) { if (ch === '"' && line[j + 1] === '"') { cur += '"'; j++; } else if (ch === '"') q = false; else cur += ch; }
+      else if (ch === '"') q = true; else if (ch === ',') { c.push(cur); cur = ''; } else cur += ch; } c.push(cur); }
+    c = c.map(x => x.trim());
+    const L = parseInt(c[0], 10);
+    if (!(L > 0) || !c[1] || !c[2]) { if (!/番号|no|num/i.test(c[0] || '')) bad.push(i + 1); return; }
+    out.push({L, en:c[1].slice(0, 80), ja:c[2].slice(0, 120), ex:(c[3] || '').slice(0, 300), exj:(c[4] || '').slice(0, 300)});
+  });
+  return {out, bad};
+}
+function importWords(text, replace) {
+  const {out, bad} = parseRows(text);
+  if (!out.length) { toast('読みこめる行がなかった。番号,英語,意味 の順か確認してね'); return; }
+  if (replace) { if (!confirm(`いまの単語帳（${WL.length}語）を消して、${out.length}語に入れかえます。よいですか？`)) return; WL = []; }
+  const idx = new Map(WL.map((w, i) => [wkey(w), i]));
+  let add = 0, upd = 0;
+  out.forEach(w => { const k = wkey(w); if (idx.has(k)) { WL[idx.get(k)] = w; upd++; } else { idx.set(k, WL.length); WL.push(w); add++; } });
+  WL.sort((a, b) => a.L - b.L); saveWords();
+  toast(`${add}語を追加${upd ? `・${upd}語を更新` : ''}${bad.length ? `（読めない行 ${bad.length}）` : ''}`); render();
+}
+function dl(name, text, type) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+const csvCell = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : String(s ?? '');
+function templateCSV() {
+  dl('tango-template.csv', '﻿番号,英語,意味,例文,例文の訳\n# 1行に1語。手元の単語帳を見て自分で入力する。例文と訳はなくてもよい。\n# 例文の中で答えにしたい部分を [ ] でかこむと、穴埋めでそこが空らんになる。\n# 書き方の例（この行は読みこまれない）: 1,example,例,This is an [example].,これは例です。\n', 'text/csv');
+}
+function exportWordsCSV() { dl(`tango-${today().replace(/-/g, '')}.csv`, '﻿番号,英語,意味,例文,例文の訳\n' + WL.map(w => [w.L, w.en, w.ja, w.ex, w.exj].map(csvCell).join(',')).join('\n') + '\n', 'text/csv'); toast('単語帳をCSVで保存した'); }
+
+function clozeOf(w) {
+  if (!w.ex) return null;
+  const br = w.ex.match(/\[([^\]]+)\]/);
+  if (br) return {pre:w.ex.slice(0, br.index), ans:br[1], post:w.ex.slice(br.index + br[0].length).replace(/[\[\]]/g, '')};
+  const ex = w.ex, lo = ex.toLowerCase(), en = w.en.toLowerCase().replace(/[~〜]/g, '').trim();
+  let p = lo.indexOf(en);
+  if (p >= 0 && en.length > 1) return {pre:ex.slice(0, p), ans:ex.slice(p, p + en.length), post:ex.slice(p + en.length)};
+  if (/\s/.test(en)) return null;
+  const stem = en.slice(0, Math.max(3, en.length - 2)), re = /[A-Za-z][A-Za-z'-]*/g; let m;
+  while ((m = re.exec(ex))) if (m[0].toLowerCase().startsWith(stem)) return {pre:ex.slice(0, m.index), ans:m[0], post:ex.slice(m.index + m[0].length)};
+  return null;
+}
+function pool() {
+  let p;
+  if (W.pre === 'tob') { const Ls = new Set(Object.values(S.tob).filter(t => !(t.a && t.b)).map(t => t.L)); p = WL.filter(w => Ls.has(w.L)); }
+  else if (W.pre === 'weak') p = WL.filter(w => { const s = wst()[wkey(w)]; return s && s.ng > 0 && s.ng >= s.ok; });
+  else { const lo = +W.lo || 0, hi = +W.hi || 1e9; p = WL.filter(w => w.L >= Math.min(lo, hi) && w.L <= Math.max(lo, hi)); }
+  if (W.mode === 'cz') p = p.filter(w => clozeOf(w));
+  return p;
+}
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function startQuiz() {
+  let p = pool();
+  if (!p.length) { toast(W.mode === 'cz' ? '例文のある語がこの範囲にない' : 'この範囲に単語がない'); return; }
+  p = W.ord === 'rand' ? shuffle([...p]) : [...p].sort((a, b) => a.L - b.L);
+  if (W.n !== 'all') p = p.slice(0, +W.n);
+  Q = {mode:W.mode, items:p, i:0, ok:0, ng:[], st:null, flip:false, hint:false};
+  prefs.w = W; savePrefs(); render(); window.scrollTo(0, 0);
+}
+function choices(w, field) {
+  const others = shuffle(WL.filter(x => x.L !== w.L && norm(x[field]) !== norm(w[field])));
+  const seen = new Set([norm(w[field])]), out = [w[field]];
+  for (const x of others) { if (out.length >= 4) break; if (!seen.has(norm(x[field]))) { seen.add(norm(x[field])); out.push(x[field]); } }
+  return out.length >= 4 ? shuffle(out) : null;
+}
+function mark(ok) {
+  const w = Q.items[Q.i], s = wst()[wkey(w)] || (wst()[wkey(w)] = {ok:0, ng:0, t:0});
+  if (Q.st) { // 判定のやり直し（正解にする）
+    if (Q.st === 'ng' && ok) { Q.ng = Q.ng.filter(x => x !== w); Q.ok++; s.ng = Math.max(0, s.ng - 1); s.ok++; }
+  } else { if (ok) { Q.ok++; s.ok++; } else { Q.ng.push(w); s.ng++; } }
+  s.t = Date.now(); Q.st = ok ? 'ok' : 'ng'; save(); render();
+}
+function nextQ() { Q.i++; Q.st = null; Q.flip = false; Q.hint = false; Q.cho = null; render(); const f = $('#wans'); if (f) f.focus(); else window.scrollTo(0, 0); }
+function checkTyped() {
+  if (Q.st) return nextQ();
+  const v = $('#wans')?.value || ''; if (!v.trim()) return;
+  const w = Q.items[Q.i], ans = Q.mode === 'cz' ? clozeOf(w).ans : w.en;
+  Q.typed = v; mark(norm(v) === norm(ans));
+}
+function ngToTob() {
+  const have = new Set(Object.values(S.tob).filter(t => !(t.a && t.b)).map(t => t.L)); let n = 0;
+  Q.ng.forEach(w => { if (have.has(w.L)) return; have.add(w.L); S.tob['W-' + Date.now().toString(36) + n] = {L:w.L, memo:'単語稽古で×', a:false, b:false, src:null, t:Date.now()}; n++; });
+  save(); toast(n ? `${n}語を討伐録に入れた` : 'すべて討伐録に入っている'); Q.sent = true; render();
+}
+
+function vQuiz() {
+  const tot = Q.items.length;
+  if (Q.i >= tot) {
+    const pct = Math.round(Q.ok / tot * 100);
+    return phead('Result', '稽古の結果', `${MODES[Q.mode][0]}　${tot}問`) + `<div class="wrap">
+      <div class="card"><div class="spread"><div><div class="muted small">正答</div><div class="score"><b>${Q.ok}</b><span>／${tot}問</span></div></div>${pct >= 75 ? '<span class="inkan">合格<br>之印</span>' : '<span class="saicho">再挑</span>'}</div>
+      <div class="meter" style="margin-top:22px"><em class="${pct >= 75 ? '' : 'ng'}" style="width:${pct}%"></em><i style="left:75%"></i></div>
+      <div class="small">正答率 <b>${pct}%</b>　<span class="muted">突破ラインは75%</span></div></div>
+      ${Q.ng.length ? `<h3 class="sq">×だった語（${Q.ng.length}）</h3><div class="card">${Q.ng.map(w => `<div class="wrow"><span class="wl">${w.L}</span><b>${esc(w.en)}</b><span class="muted">${esc(w.ja)}</span></div>`).join('')}
+        <div class="row" style="margin-top:12px"><button class="btn pri" data-w="retry">×だけもう一度</button>${Q.sent ? '' : '<button class="btn" data-w="totob">討伐録に入れる</button>'}</div></div>` : ''}
+      <div class="row" style="margin-top:14px"><button class="btn dk" data-w="again">同じ範囲でもう一度</button><button class="btn ghost" data-w="quit">設定にもどる</button></div></div>`;
+  }
+  const w = Q.items[Q.i], m = Q.mode;
+  let body = '';
+  const prog = `<div class="qprog"><span>${MODES[m][0]}</span><span><b>${Q.i + 1}</b>／${tot}</span><span class="ok">○ ${Q.ok}</span><button class="btn sm ghost" data-w="quit">やめる</button></div><div class="qbar"><i style="width:${Q.i / tot * 100}%"></i></div>`;
+  const res = Q.st ? `<div class="qres ${Q.st}">${Q.st === 'ok' ? '○ 一本！' : '✕ 斬られた'}</div>` : '';
+  const ansBlock = `<div class="qans"><div class="en">${esc(w.en)}</div><div>${esc(w.ja)}</div>${w.ex ? `<div class="ex">${esc(w.ex.replace(/[\[\]]/g, ''))}${w.exj ? `<br><span class="muted">${esc(w.exj)}</span>` : ''}</div>` : ''}</div>`;
+  const nextBtn = `<button class="btn pri block" data-w="next" style="margin-top:12px">${Q.i + 1 < tot ? '次へ' : '結果を見る'}</button>`;
+  if (m === 'ej' || m === 'je') {
+    const field = m === 'ej' ? 'ja' : 'en';
+    if (Q.cho === undefined || Q.cho === null) Q.cho = choices(w, field) || false;
+    body = `<div class="qcard"><small>LEAP ${w.L}</small><div class="${m === 'ej' ? 'qen' : 'qja'}">${esc(m === 'ej' ? w.en : w.ja)}</div></div>`;
+    if (Q.cho) body += `<div class="qcho">${Q.cho.map((c, i) => `<button data-w="cho:${i}" class="${Q.st ? (norm(c) === norm(w[field]) ? 'right' : (Q.pick === i ? 'wrong' : '')) : ''}" ${Q.st ? 'disabled' : ''}>${esc(c)}</button>`).join('')}</div>`;
+    else body += Q.flip || Q.st ? '' : `<p class="small muted">単語帳が4語未満なので、思い浮かべてから答えを見て自己判定。</p><button class="btn dk block" data-w="flip">答えを見る</button>`;
+    if (!Q.cho && Q.flip && !Q.st) body += ansBlock + `<div class="row qself"><button class="btn pri" data-w="ok">言えた</button><button class="btn" data-w="ng">まだ</button></div>`;
+    if (Q.st) body += res + ansBlock + nextBtn;
+  } else if (m === 'fc') {
+    const front = W.fcDir === 'ej' ? `<div class="qen">${esc(w.en)}</div>` : `<div class="qja">${esc(w.ja)}</div>`;
+    const back = W.fcDir === 'ej' ? `<div class="qja">${esc(w.ja)}</div>` : `<div class="qen">${esc(w.en)}</div>`;
+    body = `<button class="flash ${Q.flip ? 'on' : ''}" data-w="flip"><div class="face f">${flakeSVG('fl')}<small>LEAP ${w.L}</small>${front}<em>タップでめくる</em></div>
+      <div class="face b"><small>LEAP ${w.L}</small>${back}${w.ex ? `<div class="ex">${esc(w.ex.replace(/[\[\]]/g, ''))}</div>` : ''}</div></button>`;
+    body += Q.st ? res + nextBtn : (Q.flip ? `<div class="row qself"><button class="btn pri" data-w="ok">覚えた</button><button class="btn" data-w="ng">まだ</button></div>` : '');
+  } else {
+    let prompt, ans;
+    if (m === 'sp') { ans = w.en; prompt = `<div class="qcard"><small>LEAP ${w.L}</small><div class="qja">${esc(w.ja)}</div><div class="len">${ans.replace(/[A-Za-z]/g, '＿').replace(/ /g, '　')}（${ans.replace(/[^A-Za-z]/g, '').length}文字）</div></div>`; }
+    else { const c = clozeOf(w); ans = c.ans; prompt = `<div class="qcard"><small>LEAP ${w.L}</small><div class="qex">${esc(c.pre)}<span class="blank">${Q.st ? esc(c.ans) : (Q.hint ? esc(c.ans[0]) : '') + '＿'.repeat(Math.max(2, c.ans.length - (Q.hint ? 1 : 0)))}</span>${esc(c.post)}</div><div class="qmean">${esc(w.ja)}${w.exj ? `<br><span class="muted">${esc(w.exj)}</span>` : ''}</div></div>`; }
+    body = prompt + `<form class="qtype" data-wform="1" autocomplete="off"><input type="text" id="wans" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="つづりを入力" value="${esc(Q.st ? Q.typed : '')}" ${Q.st ? 'readonly' : ''} class="${Q.st || ''}">
+      ${Q.st ? '' : `<div class="row" style="margin-top:10px"><button class="btn pri" type="submit">判定</button>${m === 'sp' || !Q.hint ? `<button class="btn ghost" type="button" data-w="hint">${Q.hint ? `ヒント：${esc(ans.slice(0, 2))}…` : '頭文字ヒント'}</button>` : ''}<button class="btn ghost" type="button" data-w="ng">わからない</button></div>`}</form>`;
+    if (Q.st) body += res + (Q.st === 'ng' ? `<div class="qans"><div class="small muted">正しいつづり</div><div class="en">${esc(ans)}</div></div><button class="btn sm ghost" data-w="ok" style="margin-top:8px">打ちまちがいなので正解にする</button>` : '') + nextBtn;
+  }
+  return `<div class="wrap qwrap">${prog}${body}</div>`;
+}
+
+function vWord() {
+  if (Q) return vQuiz();
+  const n = WL.length;
+  const st = wst(); const learned = WL.filter(w => (st[wkey(w)] || {}).ok > 0).length;
+  let h = phead('Word Training', '単語稽古', '自分の単語帳で、英→日・日→英・カード・つづり・穴埋め。範囲は番号で自由に選べる。') + '<div class="wrap">';
+  h += `<div class="tally"><div class="a"><small>単語帳</small><b>${n}</b></div><div><small>正解したことがある</small><b>${learned}</b></div><div><small>苦手</small><b>${WL.filter(w => { const s = st[wkey(w)]; return s && s.ng > 0 && s.ng >= s.ok; }).length}</b></div></div>`;
+  if (!n) h += `<div class="card hot" style="margin-top:14px"><p><b>まず単語帳を読みこもう。</b></p><p class="small">このページには単語が入っていない。手元の単語帳を見ながら <b>番号,英語,意味,例文,例文の訳</b> の順でCSV（表計算ソフトで作れる）を作って、下の「単語帳を読みこむ」から入れる。自分で打ちこむこと自体がつづりの稽古になる。</p><button class="btn dk sm" data-w="tpl" style="margin-top:8px">ひな形CSVをダウンロード</button></div>`;
+  else {
+    const cnt = pool().length;
+    h += `<h3 class="sq">型をえらぶ</h3><div class="modes">${Object.entries(MODES).map(([k, [j, e]]) => `<button data-w="mode:${k}" class="${W.mode === k ? 'on' : ''}"><b>${j}</b><i>${e}</i></button>`).join('')}</div>
+      ${W.mode === 'fc' ? `<div class="filters" style="margin-top:8px"><button class="chip ${W.fcDir === 'ej' ? 'on' : ''}" data-w="fcd:ej">表が英語</button><button class="chip ${W.fcDir === 'je' ? 'on' : ''}" data-w="fcd:je">表が日本語</button></div>` : ''}
+      <h3 class="sq">範囲</h3><div class="card"><div class="filters">${D.days.map(d => `<button class="chip ${W.pre === d.id ? 'on' : ''}" data-w="pre:${d.id}">DAY${d.id}</button>`).join('')}
+        ${D.bouts.map((b, i) => `<button class="chip ${W.pre === b.id ? 'on' : ''}" data-w="pre:${b.id}">${'①②'[i]} ${b.lo}-${b.hi}</button>`).join('')}
+        <button class="chip ${W.pre === 'tob' ? 'on' : ''}" data-w="pre:tob">討伐録の語</button><button class="chip ${W.pre === 'weak' ? 'on' : ''}" data-w="pre:weak">苦手な語</button></div>
+        <div class="row" style="align-items:center;margin-top:10px"><input type="number" id="wlo" inputmode="numeric" value="${esc(W.lo)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}><span>〜</span><input type="number" id="whi" inputmode="numeric" value="${esc(W.hi)}" style="flex:1;min-width:90px" ${W.pre === 'tob' || W.pre === 'weak' ? 'disabled' : ''}></div>
+        <p class="small muted" style="margin-top:6px">番号を直接入れれば自由な範囲にできる。この範囲の語：<b>${cnt}</b>${W.mode === 'cz' ? '（例文のある語だけ）' : ''}</p></div>
+      <h3 class="sq">問題数と順番</h3><div class="filters">${[['10','10問'],['20','20問'],['50','50問'],['all','全部']].map(([v, t]) => `<button class="chip ${W.n === v ? 'on' : ''}" data-w="n:${v}">${t}</button>`).join('')}</div>
+      <div class="filters">${[['rand','ばらばら'],['num','番号順']].map(([v, t]) => `<button class="chip ${W.ord === v ? 'on' : ''}" data-w="ord:${v}">${t}</button>`).join('')}</div>
+      <button class="btn pri block" data-w="start" style="margin-top:14px;min-height:56px;font-size:18px" ${cnt ? '' : 'disabled'}>稽古はじめ</button>`;
+  }
+  h += `<details style="margin-top:18px" ${n ? '' : 'open'}><summary><span class="ic">入</span>単語帳を読みこむ</summary><div>
+    <p class="small">1行に1語：<b>番号,英語,意味,例文,例文の訳</b>（例文と訳はなくてよい）。表計算ソフトからコピーしたタブ区切りもそのまま貼れる。例文の答えにしたい部分を <code>[ ]</code> でかこむと穴埋めでそこが空らんになる（かこまなければ自動でさがす）。</p>
+    <label class="f" for="wfile">CSVファイルを選ぶ</label><input type="file" id="wfile" accept=".csv,.tsv,.txt,text/csv,text/plain">
+    <label class="f" for="wpaste">または貼りつける</label><textarea id="wpaste" placeholder="番号,英語,意味,例文,例文の訳"></textarea>
+    <div class="row" style="margin-top:10px"><button class="btn dk" data-w="paste">追加する</button><button class="btn ghost" data-w="pasteR">入れかえる</button></div>
+    <p class="small muted" style="margin-top:6px">同じ番号・同じ英語の行は上書き。単語帳はこの端末の中だけに保存され、どこにも送られない。</p>
+    <div class="row" style="margin-top:10px"><button class="btn sm" data-w="tpl">ひな形CSV</button>${n ? `<button class="btn sm" data-w="exp">単語帳をCSVで保存</button><button class="btn sm ghost" data-w="wipe" style="color:var(--orange);border-color:var(--orange)">単語帳を消す</button>` : ''}</div></div></details>`;
+  if (n) h += `<details><summary><span class="ic">帳</span>単語帳を見る（${n}語）</summary><div><input type="text" id="wq" inputmode="search" placeholder="番号・英語・意味で検索" value="${esc(W.q || '')}"><div id="wlist">${wlist()}</div></div></details>`;
+  h += `<div class="note">ここで×になった語は、結果画面から討伐録に入れられる。本試合前は「討伐録の語」で範囲をしぼって回そう。</div>`;
+  return h + '</div>';
+}
+function wlist() {
+  const q = (W.q || '').trim().toLowerCase();
+  const l = WL.filter(w => !q || String(w.L).includes(q) || w.en.toLowerCase().includes(q) || w.ja.includes(q)).slice(0, 200);
+  return l.map(w => { const s = wst()[wkey(w)]; return `<div class="wrow"><span class="wl">${w.L}</span><b>${esc(w.en)}</b><span class="muted">${esc(w.ja)}</span>${s ? `<span class="ws">○${s.ok} ✕${s.ng}</span>` : ''}</div>`; }).join('') + (l.length >= 200 ? '<p class="small muted">200語まで表示。検索でしぼってね。</p>' : '');
+}
+function wAct(a) {
+  const [k, v] = a.split(':');
+  if (k === 'mode') { W.mode = v; Q = null; }
+  else if (k === 'fcd') W.fcDir = v;
+  else if (k === 'pre') {
+    W.pre = v; const d = D.days.find(x => x.id === v) || D.bouts.find(x => x.id === v);
+    if (d) { W.lo = d.lo; W.hi = d.hi; }
+  }
+  else if (k === 'n') W.n = v;
+  else if (k === 'ord') W.ord = v;
+  else if (k === 'start') return startQuiz();
+  else if (k === 'quit') { Q = null; }
+  else if (k === 'again') { const m = Q.mode; Q = null; W.mode = m; return startQuiz(); }
+  else if (k === 'retry') { Q = {mode:Q.mode, items:shuffle([...Q.ng]), i:0, ok:0, ng:[], st:null}; render(); window.scrollTo(0, 0); return; }
+  else if (k === 'totob') return ngToTob();
+  else if (k === 'flip') { if (!Q.st) Q.flip = !Q.flip; }
+  else if (k === 'ok') return mark(true);
+  else if (k === 'ng') { if (Q.mode === 'sp' || Q.mode === 'cz') Q.typed = $('#wans')?.value || ''; return mark(false); }
+  else if (k === 'next') return nextQ();
+  else if (k === 'hint') Q.hint = true;
+  else if (k === 'cho') { if (Q.st) return; const i = +v; Q.pick = i; const w = Q.items[Q.i]; return mark(norm(Q.cho[i]) === norm(w[Q.mode === 'ej' ? 'ja' : 'en'])); }
+  else if (k === 'tpl') return templateCSV();
+  else if (k === 'exp') return exportWordsCSV();
+  else if (k === 'paste' || k === 'pasteR') return importWords($('#wpaste').value, k === 'pasteR');
+  else if (k === 'wipe') { if (!confirm(`単語帳（${WL.length}語）をこの端末から消します。よいですか？`)) return; WL = []; saveWords(); toast('単語帳を消した'); }
+  prefs.w = W; savePrefs(); render();
+}
+
 /* ---------- 作戦 ---------- */
 function chk(id, text) { return `<label><input type="checkbox" data-chk="${id}" ${S.chk[id] ? 'checked' : ''}><span>${text}</span></label>`; }
 function vPlan() {
@@ -405,7 +614,7 @@ function vSet() {
   <h3 class="sq">表示</h3><div class="card"><label class="f" for="theme" style="margin-top:0">色</label><select id="theme"><option value="auto" ${prefs.theme === 'auto' ? 'selected' : ''}>端末に合わせる</option><option value="light" ${prefs.theme === 'light' ? 'selected' : ''}>雪（明るい）</option><option value="dark" ${prefs.theme === 'dark' ? 'selected' : ''}>夜（暗い）</option></select>
     <label class="f" for="vdate">表示する日付（先の日の割り当てを確かめたいとき）</label><div class="row"><input type="date" id="vdate" value="${esc(prefs.viewDate)}" min="2026-12-01" max="2026-12-31" style="flex:1;min-width:150px"><button class="btn sm" data-act="resetDate">今日に戻す</button></div></div>
   <h3 class="sq">記録を消す</h3><div class="card"><p class="small muted">いまのユーザーの記録・討伐録・チェックをすべて消す。消す前にバックアップを。</p><button class="btn sm ghost" data-act="wipe" style="color:var(--orange);border-color:var(--orange);margin-top:8px">このユーザーの記録をすべて消す</button></div>
-  <h3 class="sq">このページについて</h3><div class="card"><p class="small">「冬の道場 突破ドリル」の日程・範囲・問題数にそって作った<b>非公式の手作り応援ページ</b>。各小問とLEAP番号の対応（番号のみ）を持っていて、×をタップすると番号が討伐録に入る。単語・例文・和訳・問題文は載せていない。記録はサーバーに送られない。ログインやパスワードもない。</p></div></div>`;
+  <h3 class="sq">このページについて</h3><div class="card"><p class="small">「冬の道場 突破ドリル」の日程・範囲・問題数にそって作った<b>非公式の手作り応援ページ</b>。各小問とLEAP番号の対応（番号のみ）を持っていて、×をタップすると番号が討伐録に入る。単語・例文・和訳・問題文は載せていない。単語稽古の単語帳は各自が読みこむもので、記録とともにこの端末にだけ保存され、サーバーには送られない。ログインやパスワードもない。</p></div></div>`;
 }
 async function showPersist() {
   const el = $('#persistState'); if (!el) return;
@@ -416,7 +625,7 @@ async function showPersist() {
 /* ---------- バックアップ ---------- */
 const b64e = s => { const b = new TextEncoder().encode(s); let r = ''; b.forEach(c => r += String.fromCharCode(c)); return btoa(r); };
 const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
-function payload() { return {app:'winter-dojo', v:1, name:curName(), at:new Date().toISOString(), data:S}; }
+function payload() { return {app:'winter-dojo', v:1, name:curName(), at:new Date().toISOString(), data:S, words:WL}; }
 function exportFile() {
   S.lastBackup = Date.now(); save();
   const blob = new Blob([JSON.stringify(payload(), null, 1)], {type:'application/json'});
@@ -434,7 +643,9 @@ async function exportCode() {
 function restore(obj) {
   if (!obj || obj.app !== 'winter-dojo' || !obj.data || obj.data.v !== 1) { toast('この道場のバックアップではないようだ'); return; }
   if (!confirm(`「${obj.name || '不明'}」のバックアップ（${(obj.at || '').slice(0, 10)}）で、いまのユーザーの記録を置きかえます。よいですか？`)) return;
-  S = Object.assign(blank(), obj.data); save(); toast('バックアップから戻した'); render();
+  S = Object.assign(blank(), obj.data); save();
+  if (Array.isArray(obj.words) && obj.words.length && (!WL.length || confirm(`バックアップの単語帳（${obj.words.length}語）も戻しますか？（いまの単語帳は置きかわる）`))) { WL = obj.words; saveWords(); }
+  toast('バックアップから戻した'); render();
 }
 function importCode() {
   const v = ($('#impCode')?.value || '').trim();
@@ -445,8 +656,9 @@ function importCode() {
 /* ---------- 操作 ---------- */
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.tab); });
 view.addEventListener('click', e => {
-  const t = e.target.closest('[data-go],[data-rec],[data-sel],[data-x],[data-act],[data-f],[data-ck],[data-del]'); if (!t) return;
+  const t = e.target.closest('[data-go],[data-rec],[data-sel],[data-x],[data-act],[data-f],[data-ck],[data-del],[data-w]'); if (!t) return;
   const ds = t.dataset;
+  if (ds.w) return wAct(ds.w);
   if (ds.go) return go(ds.go);
   if (ds.rec) { recSel = ds.rec; return go('rec'); }
   if (ds.sel) { recSel = ds.sel; return render(); }
@@ -477,9 +689,12 @@ view.addEventListener('change', e => {
   else if (t.id === 'psel') { profiles.cur = t.value; S = load(profiles.cur); save(); recSel = null; toast(`${curName()} に切りかえた`); render(); }
   else if (t.id === 'theme') { prefs.theme = t.value; savePrefs(); applyTheme(); }
   else if (t.id === 'vdate') { prefs.viewDate = t.value; savePrefs(); recSel = null; render(); }
+  else if (t.id === 'wfile' && t.files[0]) { const fr = new FileReader(); fr.onload = () => importWords(String(fr.result), false); fr.readAsText(t.files[0]); t.value = ''; }
+  else if (t.id === 'wlo' || t.id === 'whi') { W[t.id === 'wlo' ? 'lo' : 'hi'] = +t.value || ''; W.pre = 'custom'; prefs.w = W; savePrefs(); render(); }
   else if (t.id === 'impFile' && t.files[0]) { const fr = new FileReader(); fr.onload = () => { try { restore(JSON.parse(fr.result)); } catch { toast('ファイルが読めなかった'); } }; fr.readAsText(t.files[0]); t.value = ''; }
 });
-view.addEventListener('input', e => { if (e.target.id === 'tobq') { tobF.q = e.target.value; clearTimeout(view.qh); view.qh = setTimeout(() => { const pos = e.target.selectionStart; render(); const q = $('#tobq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250); } });
+view.addEventListener('submit', e => { if (e.target.dataset.wform) { e.preventDefault(); checkTyped(); } });
+view.addEventListener('input', e => { if (e.target.id === 'wq') { W.q = e.target.value; const l = $('#wlist'); if (l) l.innerHTML = wlist(); return; } if (e.target.id === 'tobq') { tobF.q = e.target.value; clearTimeout(view.qh); view.qh = setTimeout(() => { const pos = e.target.selectionStart; render(); const q = $('#tobq'); if (q) { q.focus(); q.setSelectionRange(pos, pos); } }, 250); } });
 window.addEventListener('storage', e => { if (e.key && e.key.startsWith('wd:')) { S = load(profiles.cur); render(); } });
 
 applyTheme(); render();
